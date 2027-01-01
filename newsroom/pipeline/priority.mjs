@@ -1,3 +1,4 @@
+import { MAJOR_EVENT_RE } from "./editorial.mjs";
 import { similarity } from "./dedup.mjs";
 
 // Reach order from the Deep Clearance Posting Guidance (Josh, 2026-12-17,
@@ -36,7 +37,7 @@ export function leadPriority(lead, pool = []) {
   const pattern = pool.some((other) => other.id !== lead.id && other.source_id === lead.source_id
     && similarity(other.title, lead.title) >= 0.3);
   const tier = circulating ? 1 : scale ? 2 : pattern ? 3 : 4;
-  return { tier, scale, circulating, pattern };
+  return { tier, scale, circulating, pattern, ...(MAJOR_EVENT_RE.test([lead.title, lead.summary].filter(Boolean).join(" ")) ? { majorEvent: true } : {}) };
 }
 
 // A draft's priority, stored in its payload so the ranking is auditable. The model reports its move and
@@ -50,12 +51,12 @@ export function draftPriority(draft, lead = {}, claims = []) {
   const pattern = documents >= 2;
   const tier = correction ? 1 : scale ? 2 : pattern ? 3 : 4;
   const derived = correction ? "correction" : scale ? "scale" : pattern ? "pattern" : "narrower_record";
-  return { tier, move: MOVES.includes(draft?.move) ? draft.move : derived, scale, correction, documents };
+  return { tier, move: MOVES.includes(draft?.move) ? draft.move : derived, scale, correction, documents, ...(MAJOR_EVENT_RE.test([draft?.title, draft?.summary, draft?.xCopy].filter(Boolean).join(" ")) ? { majorEvent: true } : {}) };
 }
 
 // Lower tier first, then items that state a figure, then newest. Array.sort is stable.
 export function byPriority(a, b) {
-  return a.priority.tier - b.priority.tier || Number(Boolean(b.priority.scale)) - Number(Boolean(a.priority.scale)) || b.at - a.at;
+  return Number(Boolean(b.priority.majorEvent)) - Number(Boolean(a.priority.majorEvent)) || a.priority.tier - b.priority.tier || Number(Boolean(b.priority.scale)) - Number(Boolean(a.priority.scale)) || b.at - a.at;
 }
 
 export function rankLeads(leads) {
