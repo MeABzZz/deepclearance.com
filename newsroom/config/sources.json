@@ -452,6 +452,27 @@
       "beat": "rules",
       "tier": "buried_record",
       "maxItems": 20
+    },
+    {
+      "id": "eia-today",
+      "name": "US Energy Information Administration Today in Energy",
+      "kind": "feed",
+      "url": "https://www.eia.gov/rss/todayinenergy.xml",
+      "beat": "energy"
+    },
+    {
+      "id": "nasa-jpl-news",
+      "name": "NASA JPL News and Features",
+      "kind": "feed",
+      "url": "https://www.jpl.nasa.gov/feeds/news/",
+      "beat": "technology"
+    },
+    {
+      "id": "openai-news",
+      "name": "OpenAI official announcements",
+      "kind": "feed",
+      "url": "https://openai.com/news/rss.xml",
+      "beat": "technology"
     }
   ],
   "_leadsNote": "Fast X accounts are lead discovery only. A post with a primary-domain link uses it directly; a linkless post is resolved against primary registries (fail-closed: skipped if no verified primary source is found). Claims always cite the primary source, never the X post. Numeric user IDs (2026-11-26). Override with LEAD_ACCOUNTS_JSON.",
@@ -526,7 +547,10 @@
     "fara.gov",
     "usaspending.gov",
     "ietf.org",
-    "rfc-editor.org"
+    "rfc-editor.org",
+    "eia.gov",
+    "nasa.gov",
+    "openai.com"
   ],
   "blocklist": [
     "redpill",
