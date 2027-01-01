@@ -179,6 +179,9 @@ export function isBuriedRecordSource({ sourceId = "", tier = "", url = "" } = {}
 }
 
 const NAMED_ACTOR_RE = /\b(?:President|White House|Congress|Senate|House|Air Force|Navy|Army|Marine Corps|United States v\.|Department of|Office of the Inspector General|Inspector General|Securities and Exchange Commission|Commodity Futures Trading Commission|Federal Reserve|Federal Trade Commission|Treasury|OFAC|FinCEN|GAO|DOJ|FBI|CIA|DHS|SEC|CFTC|FTC|OCC|CFPB|EPA|FDA|IRS|Pentagon|Supreme Court|District Court|Circuit Court|European Commission|Bank of England|Ministry of Defen[cs]e|Inc\.|Corp\.|Corporation|LLC|LLP|PLLC|Ltd\.|Bank|Holdings|Group|Authority|Commission|Bureau)\b/;
+// Do not demand a dollar/people figure for major events; recognize a material event
+// in the headline itself (not a tangential mention in a long agency source).
+export const MAJOR_EVENT_RE = /\b(?:earthquake|tsunami|hurricane|typhoon|major blackout|power outage|bank collapse|bank failure|ceasefire|peace agreement|emergency declaration|state of emergency|election results?|interest rates? (?:cut|raised|increased|reduced)|tariffs? (?:raised|imposed|increased|cut)|oil supply disruption|energy crisis|significant breakthrough|major cyberattack|new pandemic|disease outbreak)\b/i;
 const STRONG_CONFLICT_RE = /\b(?:veto(?:ed|es|ing)?|arrest(?:ed|s)?|bomber|bombing|terror\w*|prosecut\w*|whistleblow\w*|reprisal|retaliat\w*|misconduct|fraud\w*|waste|abuse|unseal\w*|indict\w*|sentenc\w*|plead(?:ed|s)? guilty|convict\w*|charged|charging|misleading investors|enforcement action|cease[- ]and[- ]desist|consent order|civil money penalty|penalt(?:y|ies)|fined?|sanction\w*|OFAC|SDN|Specially Designated Nationals|special measure|money laundering|export control\w*|entity list|sole[- ]source|not competed|no[- ]bid|debar\w*|subpoena\w*|contempt|injunction|seiz(?:ed|ure)|forfeiture|prohibiting|violation\w*|unlawful|improper|audit finding|security failure|breach|espionage|surveillance|FISA|FOIA|Freedom of Information)\b/i;
 const MODERATE_ACTION_RE = /\b(?:sued|sues|lawsuit|complaint|settlement|investigation|audit|inspection|oversight|enforcement|order|final rule|ruling|decision|directive|waiver|override|veto|tariff|embargo|freeze|probe|review)\b/i;
 const SCALE_FIGURE_RE = /(?:[$£€]\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:thousand|million|billion|trillion|bn|b|m|k)\b)?)|(?:\b\d[\d,]*(?:\.\d+)?(?:\s?(?:thousand|million|billion|trillion))?\s+(?:dollars|pounds|euros|people|persons|workers|employees|inmates|prisoners|patients|veterans|investors|customers|borrowers|victims|troops|soldiers|years?\s+in\s+prison|counts?)\b)/i;
@@ -192,6 +195,10 @@ export function scoreStakes(item = {}, { threshold = DEFAULT_STAKES_THRESHOLD } 
   const penalties = [];
   let score = 0;
 
+  if (MAJOR_EVENT_RE.test([item.title, item.summary].filter(Boolean).join(" "))) {
+    score += 3;
+    signals.push("major_event(+3)");
+  }
   if (NAMED_ACTOR_RE.test(combined)) {
     score += 1;
     signals.push("named_actor(+1)");
