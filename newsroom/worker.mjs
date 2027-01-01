@@ -243,7 +243,7 @@ async function route(request, env) {
     }
     if (generated && !needsRefresh) article.generatedCard = generated;
     if (!publish && needsRefresh) article.image = null;
-    if (!publish && article.title && !article.image) cardWarning = await attachGeneratedCard(env, article);
+    if (!publish && article.title && !article.image) cardWarning = await attachGeneratedCard({ ...env, CARD_RENDERER: "dispatch" }, article);
     if (publish) {
       const problem = await publishProblem(article, env);
       if (problem) return json({ error: problem }, 400);
