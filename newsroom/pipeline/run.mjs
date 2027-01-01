@@ -5,7 +5,7 @@ import { publishProblem } from "../lib/editions.mjs";
 import { attachGeneratedCard } from "./cards.mjs";
 import { isPrimaryUrl, loadConfig, postingMode } from "./config.mjs";
 import { duplicateOf, storeLead } from "./dedup.mjs";
-import { draftFromEvidence, modelSkipReason } from "./draft.mjs";
+import { draftFromEvidence, modelSkipReason, repairDraftFromEvidence, repairableDraftReasons } from "./draft.mjs";
 import { fetchEvidence } from "./evidence.mjs";
 import { fetchFeed } from "./feeds.mjs";
 import { checkDraft } from "./guardrails.mjs";
@@ -98,6 +98,8 @@ export async function draftLeads(env, now) {
   }
   const results = uncapped.slice(0, config.cadence.draftsPerRun);
   const report = { drafted: 0, blocked: 0, failed: 0, filler: 0, ...(sourceCapped ? { sourceCapped } : {}) };
+  const repairLimit = Math.max(0, Math.min(1, Number(config.cadence.repairsPerRun ?? 0) || 0));
+  let repairAttempts = 0;
   for (const lead of results) {
     const mark = (status, reason = null) => env.DB.prepare("UPDATE leads SET status = ?, reason = ? WHERE id = ?").bind(status, reason, lead.id).run();
     try {
@@ -137,19 +139,53 @@ export async function draftLeads(env, now) {
         report.lowStakes = (report.lowStakes || 0) + 1;
         continue;
       }
-      const draft = await draftFromEvidence(env, lead, evidence);
-      if (!draft) { await mark("skipped", "no LLM configured"); continue; }
-      // The model may reject a page outright (manual, form, routine edit, zero-substance notice).
-      // "skipped" is final: only leads with status 'new' are drafted, so it is never retried.
-      const modelSkip = modelSkipReason(draft);
-      if (modelSkip) { await mark("skipped", "model: not news: " + modelSkip); report.notNews = (report.notNews || 0) + 1; continue; }
-      // The slug comes from the headline, not the model (see quality.mjs).
-      draft.title = cleanTitle(draft.title);
-      draft.slug = chooseSlug(draft.slug, draft.title);
-      Object.assign(draft, { sourceId: lead.source_id, leadKind: lead.kind, leadUrl: lead.url, leadSummary: lead.summary, leadTitle: lead.title, originalReportOutlet: sourceIsOriginalReport ? leadOriginalOutlet : null, govukFormat: evidence[0].govukFormat, govukFirstPublishedAt: evidence[0].govukFirstPublishedAt,
-        fetchedAt: evidence[0].fetchedAt });
-      const check = checkDraft(draft, evidence, config);
-      if (!draft.slug) { check.reasons.push("No usable slug from the title."); check.ok = false; }
+      // A malformed response is eligible for one bounded repair using exactly the same evidence.
+      // Never spend model calls repairing skipped/low-stakes leads or weaken guardrails.
+      let draft, firstError = null;
+      try { draft = await draftFromEvidence(env, lead, evidence); }
+      catch (error) { firstError = error; }
+      if (!draft && !firstError) { await mark("skipped", "no LLM configured"); continue; }
+      const attributes = { sourceId: lead.source_id, leadKind: lead.kind, leadUrl: lead.url, leadSummary: lead.summary,
+        leadTitle: lead.title, originalReportOutlet: sourceIsOriginalReport ? leadOriginalOutlet : null,
+        govukFormat: evidence[0].govukFormat, govukFirstPublishedAt: evidence[0].govukFirstPublishedAt,
+        fetchedAt: evidence[0].fetchedAt };
+      const normalizeAndCheck = (candidate) => {
+        if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) candidate = {};
+        if (!Array.isArray(candidate.paragraphs)) candidate.paragraphs = [];
+        candidate.title = cleanTitle(candidate.title);
+        candidate.slug = chooseSlug(candidate.slug, candidate.title);
+        Object.assign(candidate, attributes);
+        const result = checkDraft(candidate, evidence, config);
+        if (!candidate.slug) { result.reasons.push("No usable slug from the title."); result.ok = false; }
+        return { draft: candidate, check: result };
+      };
+      const skip = modelSkipReason(draft);
+      if (skip) { await mark("skipped", "model: not news: " + skip); report.notNews = (report.notNews || 0) + 1; continue; }
+      if (firstError) {
+        if (!/JSON|Unexpected|unterminated/i.test(String(firstError.message))) throw firstError;
+        draft = {};
+      }
+      let normalized = normalizeAndCheck(draft);
+      draft = normalized.draft;
+      let check = normalized.check;
+      // Only retry structural / copy / quotation errors. A policy, editorial, or
+      // substantive rejection is final. No second repair, no source substitution.
+      const repairable = repairableDraftReasons(check.reasons);
+      if (!check.ok && repairable && repairAttempts < repairLimit) {
+        repairAttempts++;
+        report.repairAttempts = repairAttempts;
+        try {
+          const repaired = await repairDraftFromEvidence(env, lead, evidence, draft, check.reasons);
+          const skipReason = modelSkipReason(repaired);
+          if (skipReason) { await mark("skipped", "model: not news: " + skipReason); report.notNews = (report.notNews || 0) + 1; continue; }
+          if (repaired) {
+            normalized = normalizeAndCheck(repaired);
+            draft = normalized.draft;
+            check = normalized.check;
+            if (check.ok) report.repaired = (report.repaired || 0) + 1;
+          }
+        } catch { report.repairFailed = (report.repairFailed || 0) + 1; }
+      }
       // Story-level dedupe on the drafted headline and the resolved source: the same story from a
       // second agency URL, a second part of one series, or a repeated generic headline.
       if (check.ok) {
@@ -164,7 +200,7 @@ export async function draftLeads(env, now) {
       const slug = await uniqueSlug(env, check.ok ? draft.slug : `blocked-${lead.id}`);
       const article = {
         slug, title: String(draft.title).slice(0, 240), summary: String(draft.summary).slice(0, 500), date: paramariboDate(now),
-        paragraphs: draft.paragraphs?.map((p) => String(p).slice(0, 12000)) || [],
+        paragraphs: Array.isArray(draft.paragraphs) ? draft.paragraphs.map((p) => String(p).slice(0, 12000)) : [],
         sources: [...new Map(check.claims.filter((c) => c.primary || c.originalReport).map((c) => {
           const item = evidence.find((row) => row.url === c.sourceUrl || row.finalUrl === c.sourceUrl);
           return [c.sourceUrl, { title: `${lead.source_id} · ${(c.fetchedAt || "").slice(0, 10)}`, url: c.sourceUrl, text: item?.text || "" }];
