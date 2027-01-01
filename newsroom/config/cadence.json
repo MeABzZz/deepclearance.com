@@ -22,5 +22,6 @@
   "deployMinGapMinutes": 10,
   "leadMaxAgeHours": 24,
   "draftMaxAgeHours": 6,
-  "minStakesScore": 4
+  "minStakesScore": 4,
+  "repairsPerRun": 1
 }
