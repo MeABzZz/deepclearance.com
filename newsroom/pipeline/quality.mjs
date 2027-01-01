@@ -19,6 +19,8 @@ export function cleanTitle(title) {
 // Routine notices that are not news: statistics release calendars, pre-release access lists, range
 // firing times, and periodic transparency returns (travel, expenses, hospitality, gifts, meetings).
 const ROUTINE_PATTERNS = [
+  [/\b(?:fisheries of the exclusive economic zone|directed fishing for pacific cod|catcher[ /-]?processors? (?:using|with)|pacific cod fishing to prevent overfishing)\b/i, "routine seasonal fisheries quota or closure"],
+  [/\b(?:request for access|federal register access (?:request|restrictions?|limits?|limitation)|access to federal register api documentation)\b/i, "access or error notice"],
   [/\/statistics\/announcements?\//i, "statistics release announcement"],
   [/\bstatistics?\b.*\b(announcement|release calendar|release dates?)\b|\b(announcement|release calendar)\b.*\bstatistics\b/i, "statistics release announcement"],
   [/pre[\s-]?release[\s-]?access/i, "pre-release access list"],
